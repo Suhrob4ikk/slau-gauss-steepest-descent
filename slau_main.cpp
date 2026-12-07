@@ -117,14 +117,17 @@ static RunResult run_method(int method, const double *a_saved, const double *b_s
                             const DescentParams &dp, bool print_matrix_after)
 {
     RunResult res;
-    std::unique_ptr<double[]> a(new double[(size_t)n * n]);
+    // Гаусс портит a и b — ему нужна копия матрицы. Спуск матрицу не меняет
+    // (принимает const double*), поэтому ему копия A не нужна: экономим n*n чисел.
+    std::unique_ptr<double[]> a;
+    if (method != M_STEEPEST_DESCENT) a.reset(new double[(size_t)n * n]);
     std::unique_ptr<double[]> b(new double[n]);
     std::unique_ptr<double[]> x(new double[n]);
     std::unique_ptr<double[]> r(new double[n]);
     std::unique_ptr<double[]> history;
     if (method == M_STEEPEST_DESCENT) history.reset(new double[dp.max_iter + 1]);
 
-    copy_array(a_saved, a.get(), n * n);            // методы портят a и b —
+    if (a) copy_array(a_saved, a.get(), n * n);     // методы Гаусса портят a и b —
     copy_array(b_saved, b.get(), n);                // работаем с копиями
 
     printf("\n==================== %s ====================\n", method_name(method));
@@ -138,7 +141,7 @@ static RunResult run_method(int method, const double *a_saved, const double *b_s
     case M_GAUSS_FULL:       res.status = gauss_full_pivot(a.get(), b.get(), x.get(), n); break;
     case M_GAUSS_FULL_INDEX: res.status = gauss_full_pivot_index(a.get(), b.get(), x.get(), n); break;
     case M_STEEPEST_DESCENT:
-        res.status = steepest_descent(a.get(), b.get(), x.get(), n,
+        res.status = steepest_descent(a_saved, b.get(), x.get(), n,
                                       dp.eps, dp.max_iter, &res.iterations, history.get());
         break;
     }

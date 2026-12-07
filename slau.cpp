@@ -489,7 +489,10 @@ int steepest_descent(const double *a, const double *b, double *x, int n,
     residual(a, x, b, r.get(), n);                  // r_0 = -b
 
     double b_norm = norm_euclid(b, n);
-    if (b_norm == 0.0) return SLAU_OK;              // b = 0  =>  x = 0
+    if (b_norm == 0.0) {                            // b = 0  =>  x = 0
+        if (history) history[0] = 0.0;
+        return SLAU_OK;
+    }
 
     int k = 0;
     while (true) {
