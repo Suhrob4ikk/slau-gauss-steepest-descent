@@ -1,0 +1,10 @@
+# сборка
+slau
+slau.exe
+*.o
+*.obj
+build/
+cmake-build-*/
+# IDE
+.idea/
+.vscode/
