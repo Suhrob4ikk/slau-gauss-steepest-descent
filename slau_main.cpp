@@ -15,7 +15,14 @@ enum Method {
     M_GAUSS_ROW = 3,
     M_GAUSS_FULL = 4,
     M_GAUSS_FULL_INDEX = 5,
-    M_COMPARE_ALL = 6
+    M_STEEPEST_DESCENT = 6,
+    M_COMPARE_ALL = 7
+};
+
+// параметры итерационного метода
+struct DescentParams {
+    double eps = 1e-10;
+    int max_iter = 1000;
 };
 
 // результат одного запуска (для итоговой таблицы сравнения)
@@ -24,6 +31,7 @@ struct RunResult {
     double seconds = 0.0;
     double r_euclid = 0.0, r_manhattan = 0.0, r_chebyshev = 0.0, r_mean = 0.0;
     double e_chebyshev = -1.0;          // -1: точное решение неизвестно
+    int iterations = 0;
 };
 
 // ---------------------- ввод с проверкой ----------------------
@@ -49,6 +57,20 @@ static bool read_int(const char *prompt, int lo, int hi, int *out)
     return false;
 }
 
+static bool read_double(const char *prompt, double lo, double hi, double *out)
+{
+    for (int attempt = 0; attempt < 3; attempt++) {
+        printf("%s", prompt);
+        double v;
+        int got = scanf("%lf", &v);
+        if (got == EOF) return false;
+        if (got == 1 && v >= lo && v <= hi) { *out = v; return true; }
+        skip_rest_of_line();
+        printf("Wrong input: expected a number from %g to %g.\n", lo, hi);
+    }
+    return false;
+}
+
 // ---------------------- служебные функции ----------------------
 
 static const char *method_name(int m)
@@ -59,6 +81,7 @@ static const char *method_name(int m)
     case M_GAUSS_ROW:        return "Gauss, pivot by row";
     case M_GAUSS_FULL:       return "Gauss, full pivoting";
     case M_GAUSS_FULL_INDEX: return "Gauss, full pivoting (index arrays)";
+    case M_STEEPEST_DESCENT: return "Steepest descent";
     default:                 return "?";
     }
 }
@@ -71,21 +94,34 @@ static const char *status_message(int status)
                                      "degenerate (ill-conditioned), the answer may be inaccurate";
     case SLAU_ZERO_PIVOT:     return "pivot element is zero: the method cannot be applied "
                                      "(for no pivoting) or the matrix is degenerate";
+    case SLAU_NOT_SYMMETRIC:  return "matrix is not symmetric: steepest descent requires A = A^T > 0";
+    case SLAU_NOT_POSITIVE:   return "matrix is not positive definite: steepest descent requires A = A^T > 0";
+    case SLAU_NO_CONVERGENCE: return "no convergence within max_iter iterations";
     default:                  return "unknown error";
     }
+}
+
+static bool read_descent_params(DescentParams *p)
+{
+    if (!read_double("Steepest descent: stop when ||Ax-b|| / ||b|| <= eps. Enter eps (e.g. 1e-10): ",
+                     1e-16, 1.0, &p->eps))
+        return false;
+    return read_int("Max number of iterations (e.g. 1000): ", 1, 1000000, &p->max_iter);
 }
 
 // Решает систему выбранным методом на копиях исходных данных, выводит
 // решение, невязку, метрики и время. Исходные a_saved, b_saved не меняются.
 static RunResult run_method(int method, const double *a_saved, const double *b_saved,
                             const double *x_exact, int n, int show,
-                            bool print_matrix_after)
+                            const DescentParams &dp, bool print_matrix_after)
 {
     RunResult res;
     std::unique_ptr<double[]> a(new double[(size_t)n * n]);
     std::unique_ptr<double[]> b(new double[n]);
     std::unique_ptr<double[]> x(new double[n]);
     std::unique_ptr<double[]> r(new double[n]);
+    std::unique_ptr<double[]> history;
+    if (method == M_STEEPEST_DESCENT) history.reset(new double[dp.max_iter + 1]);
 
     copy_array(a_saved, a.get(), n * n);            // методы портят a и b —
     copy_array(b_saved, b.get(), n);                // работаем с копиями
@@ -100,18 +136,34 @@ static RunResult run_method(int method, const double *a_saved, const double *b_s
     case M_GAUSS_ROW:        res.status = gauss_row_pivot(a.get(), b.get(), x.get(), n); break;
     case M_GAUSS_FULL:       res.status = gauss_full_pivot(a.get(), b.get(), x.get(), n); break;
     case M_GAUSS_FULL_INDEX: res.status = gauss_full_pivot_index(a.get(), b.get(), x.get(), n); break;
+    case M_STEEPEST_DESCENT:
+        res.status = steepest_descent(a.get(), b.get(), x.get(), n,
+                                      dp.eps, dp.max_iter, &res.iterations, history.get());
+        break;
     }
     t = clock() - t;
     res.seconds = (double)t / CLOCKS_PER_SEC;
+
+    if (method == M_STEEPEST_DESCENT &&
+        (res.status == SLAU_OK || res.status == SLAU_NO_CONVERGENCE)) {
+        printf("Convergence: ||r_k|| / ||b||\n");
+        int last = res.iterations;
+        int step = last > 20 ? last / 10 : 1;
+        for (int k = 0; k <= last; k += step)
+            printf("  k = %6d   %.3e\n", k, history[k]);
+        if (last % step != 0) printf("  k = %6d   %.3e\n", last, history[last]);
+        printf("Iterations: %d\n", res.iterations);
+    }
 
     if (res.status == SLAU_SMALL_PIVOT) {
         printf("Warning: %s.\n", status_message(res.status));
     } else if (res.status != SLAU_OK) {
         printf("Error: %s.\n", status_message(res.status));
-        return res;
+        if (res.status != SLAU_NO_CONVERGENCE) return res;
+        printf("Showing the last approximation.\n");
     }
 
-    if (print_matrix_after && method != M_GAUSS_FULL_INDEX) {
+    if (print_matrix_after && method != M_STEEPEST_DESCENT && method != M_GAUSS_FULL_INDEX) {
         printf("\nMatrix after the forward pass (upper triangular):\n");
         print_system(a.get(), b.get(), n, show);
     }
@@ -153,15 +205,20 @@ static void print_comparison_table(const int *methods, const RunResult *res, int
            "method", "time, s", "||r||_2", "||r||_1", "||r||_inf", "||r||_1/n", "||e||_inf");
     for (int i = 0; i < count; i++) {
         printf("%-36s ", method_name(methods[i]));
-        if (res[i].status < 0) {
-            printf("%10.4f  not applicable: zero pivot\n", res[i].seconds);
+        if (res[i].status < 0 && res[i].status != SLAU_NO_CONVERGENCE) {
+            printf("%10.4f  not applicable: %s\n", res[i].seconds,
+                   res[i].status == SLAU_ZERO_PIVOT ? "zero pivot" :
+                   res[i].status == SLAU_NOT_SYMMETRIC ? "A is not symmetric" :
+                   "A is not positive definite");
             continue;
         }
         printf("%10.4f %12.4e %12.4e %12.4e %12.4e ", res[i].seconds, res[i].r_euclid,
                res[i].r_manhattan, res[i].r_chebyshev, res[i].r_mean);
         if (res[i].e_chebyshev >= 0) printf("%12.4e", res[i].e_chebyshev);
         else printf("%12s", "-");
+        if (methods[i] == M_STEEPEST_DESCENT) printf("   (%d iter.)", res[i].iterations);
         if (res[i].status == SLAU_SMALL_PIVOT) printf("   (!) small pivot");
+        if (res[i].status == SLAU_NO_CONVERGENCE) printf("   (!) no convergence");
         printf("\n");
     }
 }
@@ -178,9 +235,10 @@ int main()
     printf("  2 - file\n");
     printf("  3 - random, known solution x_i = (-1)^i\n");
     printf("  4 - formula a_ij = 1/(1+i+j), known solution x_i = (-1)^i\n");
+    printf("  5 - random symmetric positive definite (for steepest descent), x_i = (-1)^i\n");
 
     int fill_type;
-    if (!read_int("Your choice: ", 1, 4, &fill_type)) {
+    if (!read_int("Your choice: ", 1, 5, &fill_type)) {
         printf("Too many wrong inputs.\n");
         return 1;
     }
@@ -238,6 +296,10 @@ int main()
         x_exact.reset(new double[n]);
         fill_formula(a_saved.get(), b_saved.get(), x_exact.get(), n);
         break;
+    case 5:
+        x_exact.reset(new double[n]);
+        fill_random_spd(a_saved.get(), b_saved.get(), x_exact.get(), n);
+        break;
     }
 
     int show;
@@ -245,6 +307,7 @@ int main()
     printf("\n");
     print_system(a_saved.get(), b_saved.get(), n, show);
 
+    DescentParams dp;
     while (true) {
         printf("\nChoose the method:\n");
         printf("  1 - Gauss without pivoting\n");
@@ -252,25 +315,29 @@ int main()
         printf("  3 - Gauss with pivoting by row\n");
         printf("  4 - Gauss with pivoting over the whole remaining matrix\n");
         printf("  5 - the same as 4, with index arrays (no physical swaps)\n");
-        printf("  6 - compare all methods on this system\n");
+        printf("  6 - steepest descent (A = A^T > 0)\n");
+        printf("  7 - compare all methods on this system\n");
         printf("  0 - exit\n");
 
         int m;
-        if (!read_int("Your choice: ", 0, 6, &m) || m == 0) break;
+        if (!read_int("Your choice: ", 0, 7, &m) || m == 0) break;
+
+        if (m == M_STEEPEST_DESCENT && !read_descent_params(&dp)) break;
 
         if (m != M_COMPARE_ALL) {
-            run_method(m, a_saved.get(), b_saved.get(), x_exact.get(), n, show, true);
+            run_method(m, a_saved.get(), b_saved.get(), x_exact.get(), n, show, dp, true);
             continue;
         }
 
         // сравнение: все методы на одной и той же исходной системе
         const int methods[] = {M_GAUSS_NO_PIVOT, M_GAUSS_COLUMN, M_GAUSS_ROW, M_GAUSS_FULL,
-                               M_GAUSS_FULL_INDEX};
+                               M_GAUSS_FULL_INDEX, M_STEEPEST_DESCENT};
         const int count = sizeof(methods) / sizeof(methods[0]);
+        if (is_symmetric(a_saved.get(), n) && !read_descent_params(&dp)) break;
         RunResult results[count];
         for (int i = 0; i < count; i++)
             results[i] = run_method(methods[i], a_saved.get(), b_saved.get(), x_exact.get(),
-                                    n, show, false);
+                                    n, show, dp, false);
         print_comparison_table(methods, results, count);
     }
 

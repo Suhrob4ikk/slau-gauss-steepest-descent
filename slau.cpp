@@ -74,6 +74,29 @@ void fill_formula(double *a, double *b, double *x_exact, int n)
     mat_vec(a, x_exact, b, n);                      // b_i = sum_j a_ij (-1)^j
 }
 
+void fill_random_spd(double *a, double *b, double *x_exact, int n)
+{
+    // 1) симметричная часть: a_ij = a_ji — случайные числа из [-1, 1]
+    for (int i = 0; i < n; i++)
+        for (int j = i + 1; j < n; j++) {
+            double v = random_in(-1.0, 1.0);
+            a[i * n + j] = v;
+            a[j * n + i] = v;
+        }
+    // 2) диагональ: a_ii = sum_{j != i} |a_ij| + 1  — строгое диагональное
+    //    преобладание и a_ii > 0. По теореме Гершгорина все собственные
+    //    числа лежат в кругах |lambda - a_ii| <= sum_{j!=i}|a_ij|, т.е. lambda >= 1 > 0.
+    for (int i = 0; i < n; i++) {
+        double s = 0.0;
+        for (int j = 0; j < n; j++)
+            if (j != i) s += fabs(a[i * n + j]);
+        a[i * n + i] = s + 1.0;
+    }
+
+    set_alternating_solution(x_exact, n);
+    mat_vec(a, x_exact, b, n);
+}
+
 // =====================================================================
 //                               Вывод
 // =====================================================================
@@ -405,4 +428,62 @@ double mean_abs_error(const double *r, int n)
 void error_vector(const double *x_exact, const double *x, double *e, int n)
 {
     for (int i = 0; i < n; i++) e[i] = x_exact[i] - x[i];
+}
+
+// =====================================================================
+//              Метод наискорейшего градиентного спуска
+// =====================================================================
+
+bool is_symmetric(const double *a, int n)
+{
+    double tol = SYMMETRY_EPS * max_abs_element(a, n);
+    for (int i = 0; i < n; i++)
+        for (int j = i + 1; j < n; j++)
+            if (fabs(a[i * n + j] - a[j * n + i]) > tol) return false;
+    return true;
+}
+
+int steepest_descent(const double *a, const double *b, double *x, int n,
+                     double eps, int max_iter, int *iterations, double *history)
+{
+    *iterations = 0;
+
+    // проверка применимости: нужна A = A^T > 0
+    if (!is_symmetric(a, n)) return SLAU_NOT_SYMMETRIC;
+    for (int i = 0; i < n; i++)
+        if (a[i * n + i] <= 0.0) return SLAU_NOT_POSITIVE;   // a_ii = (A e_i, e_i) > 0
+
+    std::unique_ptr<double[]> r(new double[n]);     // невязка r_k = A x_k - b
+    std::unique_ptr<double[]> ar(new double[n]);    // A r_k
+
+    for (int i = 0; i < n; i++) x[i] = 0.0;         // x_0 = 0
+    residual(a, x, b, r.get(), n);                  // r_0 = -b
+
+    double b_norm = norm_euclid(b, n);
+    if (b_norm == 0.0) return SLAU_OK;              // b = 0  =>  x = 0
+
+    int k = 0;
+    while (true) {
+        double rel = norm_euclid(r.get(), n) / b_norm;
+        if (history) history[k] = rel;
+        if (rel <= eps) break;                      // критерий остановки
+        if (k == max_iter) { *iterations = k; return SLAU_NO_CONVERGENCE; }
+
+        mat_vec(a, r.get(), ar.get(), n);           // A r_k  (одно умножение за шаг)
+        double rr = dot(r.get(), r.get(), n);       // (r_k, r_k)
+        double arr = dot(ar.get(), r.get(), n);     // (A r_k, r_k)
+        if (arr <= 0.0) { *iterations = k; return SLAU_NOT_POSITIVE; }
+
+        double tau = rr / arr;                      // оптимальный шаг
+        for (int i = 0; i < n; i++) {
+            x[i] -= tau * r[i];                     // x_{k+1} = x_k - tau_k r_k
+            r[i] -= tau * ar[i];                    // r_{k+1} = r_k - tau_k A r_k
+        }
+        k++;
+        // r_{k+1} получен из r_k без умножения на A; ошибки округления
+        // накапливаются, поэтому время от времени считаем r = A x - b заново
+        if (k % RESIDUAL_REFRESH == 0) residual(a, x, b, r.get(), n);
+    }
+    *iterations = k;
+    return SLAU_OK;
 }
