@@ -27,8 +27,15 @@ constexpr int SLAU_ZERO_PIVOT = -1;      // главный элемент рав
 constexpr int READ_OK = 0;
 constexpr int READ_BAD_NUMBER = -10;     // не число / чисел меньше, чем нужно
 constexpr int READ_BAD_SIZE = -11;       // размерность вне [1, MAX_N]
+constexpr int READ_END = -12;            // ввод закончился (EOF)
+constexpr int READ_EXTRA_DATA = -13;     // в файле лишние данные после n*(n+1) чисел
 
 // ---------------------- формирование исходных данных ----------------------
+
+// Чтение ОДНОГО слова из потока и проверка, что это целиком число:
+// «3.5» не целое, «1e400» и «nan» не конечные — такие значения отвергаются.
+int read_int_token(FILE *f, int *value);
+int read_double_token(FILE *f, double *value);
 
 // Способ 1. Ручной ввод: n*n элементов A по строкам, затем n элементов b.
 int fill_keyboard(double *a, double *b, int n);
