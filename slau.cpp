@@ -2,6 +2,8 @@
 
 #include "slau.h"
 
+#include <cerrno>
+#include <climits>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -12,22 +14,47 @@
 //                    Формирование исходных данных
 // =====================================================================
 
+int read_int_token(FILE *f, int *value)
+{
+    char word[64];
+    if (fscanf(f, "%63s", word) != 1) return READ_END;
+    char *end;
+    errno = 0;
+    long v = strtol(word, &end, 10);
+    if (end == word || *end != '\0' || errno == ERANGE || v < INT_MIN || v > INT_MAX)
+        return READ_BAD_NUMBER;                     // не всё слово — целое число
+    *value = (int)v;
+    return READ_OK;
+}
+
+int read_double_token(FILE *f, double *value)
+{
+    char word[64];
+    if (fscanf(f, "%63s", word) != 1) return READ_END;
+    char *end;
+    double v = strtod(word, &end);
+    if (end == word || *end != '\0' || !std::isfinite(v))
+        return READ_BAD_NUMBER;                     // не число, nan или бесконечность
+    *value = v;
+    return READ_OK;
+}
+
 int fill_keyboard(double *a, double *b, int n)
 {
     printf("Enter matrix A (%d x %d), row by row:\n", n, n);
     for (int i = 0; i < n * n; i++)
-        if (scanf("%lf", &a[i]) != 1) return READ_BAD_NUMBER;
+        if (read_double_token(stdin, &a[i]) != READ_OK) return READ_BAD_NUMBER;
 
     printf("Enter vector b (%d numbers):\n", n);
     for (int i = 0; i < n; i++)
-        if (scanf("%lf", &b[i]) != 1) return READ_BAD_NUMBER;
+        if (read_double_token(stdin, &b[i]) != READ_OK) return READ_BAD_NUMBER;
 
     return READ_OK;
 }
 
 int read_size_from_file(FILE *f, int *n)
 {
-    if (fscanf(f, "%d", n) != 1) return READ_BAD_NUMBER;
+    if (read_int_token(f, n) != READ_OK) return READ_BAD_NUMBER;
     if (*n < 1 || *n > MAX_N) return READ_BAD_SIZE;
     return READ_OK;
 }
@@ -37,9 +64,11 @@ int fill_file(FILE *f, double *a, double *b, int n)
     // каждая строка файла: a_i0 a_i1 ... a_i,n-1 b_i
     for (int i = 0; i < n; i++) {
         for (int j = 0; j < n; j++)
-            if (fscanf(f, "%lf", &a[i * n + j]) != 1) return READ_BAD_NUMBER;
-        if (fscanf(f, "%lf", &b[i]) != 1) return READ_BAD_NUMBER;
+            if (read_double_token(f, &a[i * n + j]) != READ_OK) return READ_BAD_NUMBER;
+        if (read_double_token(f, &b[i]) != READ_OK) return READ_BAD_NUMBER;
     }
+    char extra[2];
+    if (fscanf(f, "%1s", extra) == 1) return READ_EXTRA_DATA;   // после данных — только пробелы
     return READ_OK;
 }
 

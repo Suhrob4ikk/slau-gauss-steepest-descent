@@ -7,6 +7,7 @@
 #include <cstdlib>
 #include <ctime>
 #include <memory>
+#include <new>
 
 // номера методов в меню
 enum Method {
@@ -48,9 +49,9 @@ static bool read_int(const char *prompt, int lo, int hi, int *out)
     for (int attempt = 0; attempt < 3; attempt++) {
         printf("%s", prompt);
         int v;
-        int got = scanf("%d", &v);
-        if (got == EOF) return false;
-        if (got == 1 && v >= lo && v <= hi) { *out = v; return true; }
+        int got = read_int_token(stdin, &v);     // всё слово должно быть целым: «3.5» — ошибка
+        if (got == READ_END) return false;
+        if (got == READ_OK && v >= lo && v <= hi) { *out = v; return true; }
         skip_rest_of_line();
         printf("Wrong input: expected an integer from %d to %d.\n", lo, hi);
     }
@@ -62,9 +63,9 @@ static bool read_double(const char *prompt, double lo, double hi, double *out)
     for (int attempt = 0; attempt < 3; attempt++) {
         printf("%s", prompt);
         double v;
-        int got = scanf("%lf", &v);
-        if (got == EOF) return false;
-        if (got == 1 && v >= lo && v <= hi) { *out = v; return true; }
+        int got = read_double_token(stdin, &v);
+        if (got == READ_END) return false;
+        if (got == READ_OK && v >= lo && v <= hi) { *out = v; return true; }
         skip_rest_of_line();
         printf("Wrong input: expected a number from %g to %g.\n", lo, hi);
     }
@@ -225,7 +226,8 @@ static void print_comparison_table(const int *methods, const RunResult *res, int
 
 // =====================================================================
 
-int main()
+// Весь диалог. Вынесен из main, чтобы main мог перехватить нехватку памяти.
+static int run_program()
 {
     srand((unsigned)time(nullptr));
 
@@ -275,15 +277,19 @@ int main()
     switch (fill_type) {
     case 1:
         if (fill_keyboard(a_saved.get(), b_saved.get(), n) != READ_OK) {
-            printf("Wrong number in the input.\n");
+            printf("Wrong number in the input (not a number, nan or inf).\n");
             return 4;
         }
         break;
     case 2: {
         int st = fill_file(f, a_saved.get(), b_saved.get(), n);
         fclose(f);
+        if (st == READ_EXTRA_DATA) {
+            printf("File has extra data after n*(n+1) numbers.\n");
+            return 5;
+        }
         if (st != READ_OK) {
-            printf("File has fewer than n*(n+1) numbers or a non-number.\n");
+            printf("File has fewer than n*(n+1) numbers, a non-number, nan or inf.\n");
             return 5;
         }
         break;
@@ -343,4 +349,15 @@ int main()
 
     printf("Bye.\n");
     return 0;
+}
+
+int main()
+{
+    try {
+        return run_program();
+    } catch (const std::bad_alloc &) {
+        // new[] не смог выделить память (слишком большое n для этого компьютера)
+        printf("Not enough memory for a system of this size.\n");
+        return 6;
+    }
 }
