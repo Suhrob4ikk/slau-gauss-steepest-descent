@@ -100,8 +100,8 @@ void print_system(double *a, double *b, int n, int size)
 void print_vector(const char *name, double *x, int n, int size)
 {
     int m = (size < n) ? size : n;
-    for (int i = 0; i < m; i++) printf("  %s[%d] = % .7e\n", name, i, x[i]);
-    if (m < n) printf("  ...\n  %s[%d] = % .7e\n", name, n - 1, x[n - 1]);
+    for (int i = 0; i < m; i++) printf("  %s[%d] = % .15e\n", name, i, x[i]);
+    if (m < n) printf("  ...\n  %s[%d] = % .15e\n", name, n - 1, x[n - 1]);
 }
 
 // ======================= метод Гаусса =======================
