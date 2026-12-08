@@ -89,9 +89,8 @@ int main()
 
     printf("How to fill the system Ax = b:\n");
     printf("1 - keyboard\n2 - file\n3 - random\n4 - formula a_ij = 1/(1+i+j)\n");
-    int max_type = 4;
     printf("Your choice: ");
-    if (scanf("%d", &type) != 1 || type < 1 || type > max_type) {
+    if (scanf("%d", &type) != 1 || type < 1 || type > 4) {
         printf("Wrong input\n");
         return 1;
     }
