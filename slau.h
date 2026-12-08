@@ -15,6 +15,7 @@ int  fill_keyboard(double *a, double *b, int n);          // 1: ручной в�
 int  fill_file(FILE *f, double *a, double *b, int n);     // 2: из файла
 void fill_random(double *a, double *b, int n);            // 3: случайные числа
 void fill_formula(double *a, double *b, int n);           // 4: a_ij = 1/(1+i+j)
+void fill_symmetric(double *a, double *b, int n);         // 5: симметричная, для спуска
 
 // ---------- вывод ----------
 void print_system(double *a, double *b, int n, int size); // A | b (фрагмент size x size)
@@ -35,5 +36,8 @@ double norm_manhattan(double *v, int n);    // сумма |v_i|
 double norm_chebyshev(double *v, int n);    // max |v_i|
 double mean_error(double *v, int n);        // сумма |v_i| / n
 
+// ---------- метод наискорейшего градиентного спуска ----------
+int is_symmetric(double *a, int n);
+int steepest_descent(double *a, double *b, double *x, int n, double eps, int max_iter);
 
 #endif

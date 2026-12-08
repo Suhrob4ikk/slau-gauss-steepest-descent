@@ -55,6 +55,24 @@ void fill_formula(double *a, double *b, int n)
     make_b(a, b, n);
 }
 
+// Симметричная матрица (a_ij = a_ji) с большой диагональю:
+// a_ii = сумма |a_ij| в строке + 1. Такая матрица положительно определена,
+// поэтому к ней применим метод наискорейшего спуска.
+void fill_symmetric(double *a, double *b, int n)
+{
+    for (int i = 0; i < n; i++)
+        for (int j = i + 1; j < n; j++) {
+            a[i * n + j] = (rand() % 201 - 100) / 100.0;   // от -1 до 1
+            a[j * n + i] = a[i * n + j];
+        }
+    for (int i = 0; i < n; i++) {
+        double sum = 0;
+        for (int j = 0; j < n; j++)
+            if (j != i) sum += fabs(a[i * n + j]);
+        a[i * n + i] = sum + 1;
+    }
+    make_b(a, b, n);
+}
 
 // ======================= вывод =======================
 
@@ -281,3 +299,57 @@ double mean_error(double *v, int n)
     return norm_manhattan(v, n) / n;
 }
 
+// ============ метод наискорейшего градиентного спуска ============
+
+int is_symmetric(double *a, int n)
+{
+    for (int i = 0; i < n; i++)
+        for (int j = i + 1; j < n; j++)
+            if (fabs(a[i * n + j] - a[j * n + i]) > 1e-12) return 0;
+    return 1;
+}
+
+// Для симметричной положительно определённой A:
+//   r = Ax - b,  tau = (r, r) / (Ar, r),  x = x - tau * r.
+// Останавливаемся, когда ||r|| / ||b|| <= eps.
+// Возвращает число итераций или:
+//   -1 — A не симметрична, -2 — A не положительно определена,
+//   -3 — не сошлось за max_iter итераций (в x последнее приближение).
+int steepest_descent(double *a, double *b, double *x, int n, double eps, int max_iter)
+{
+    if (!is_symmetric(a, n)) return -1;
+
+    double *r = new double[n];
+    double *w = new double[n];
+    double b_norm = norm_euclid(b, n);
+
+    for (int i = 0; i < n; i++) x[i] = 0;        // начальное приближение x0 = 0
+
+    for (int k = 0; k < max_iter; k++) {
+        for (int i = 0; i < n; i++) {            // r = b - Ax
+            r[i] = b[i];
+            for (int j = 0; j < n; j++) r[i] -= a[i * n + j] * x[j];
+        }
+        if (norm_euclid(r, n) <= eps * b_norm) {
+            delete[] r; delete[] w;
+            return k;                            // сошлось за k итераций
+        }
+
+        for (int i = 0; i < n; i++) {            // w = A * r
+            w[i] = 0;
+            for (int j = 0; j < n; j++) w[i] += a[i * n + j] * r[j];
+        }
+
+        double rr = 0, wr = 0;                   // (r, r) и (Ar, r)
+        for (int i = 0; i < n; i++) {
+            rr += r[i] * r[i];
+            wr += w[i] * r[i];
+        }
+        if (wr <= 0) { delete[] r; delete[] w; return -2; }
+
+        double alpha = rr / wr;
+        for (int i = 0; i < n; i++) x[i] += alpha * r[i];
+    }
+    delete[] r; delete[] w;
+    return -3;
+}
