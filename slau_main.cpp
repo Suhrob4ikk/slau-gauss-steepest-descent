@@ -1,11 +1,10 @@
-// slau_main.cpp — главная функция: ввод данных, выбор метода, вывод результатов
+// slau_main.cpp — меню, ввод, вывод результатов
 
 #include "slau.h"
 #include <cmath>
 #include <cstdlib>
 #include <ctime>
 
-// названия методов; номер в меню = индекс в массиве
 const char *method_names[] = {
     "",
     "Gauss (no pivoting)",
@@ -14,16 +13,13 @@ const char *method_names[] = {
     "Gauss (pivot in whole matrix)",
     "Steepest descent",
 };
-const int METHODS = sizeof(method_names) / sizeof(method_names[0]) - 1;  // сколько методов
-const int COMPARE = METHODS + 1;                                         // пункт «сравнить все»
+const int METHODS = sizeof(method_names) / sizeof(method_names[0]) - 1;
+const int COMPARE = METHODS + 1;
 
 double sd_eps = 1e-10;     // точность для спуска
 int sd_max_iter = 1000;    // максимум итераций для спуска
 
-// Решает систему методом method, печатает решение, невязку, нормы и время.
-// a_saved, b_saved — исходные данные, они не меняются.
-// В norms возвращает 4 нормы невязки, в time — время в секундах.
-// Возвращает код метода (отрицательный — не получилось решить).
+// решает методом method и печатает результаты
 int run_method(int method, double *a_saved, double *b_saved, int n, int size,
                int known, double *norms, double *time)
 {
@@ -32,14 +28,14 @@ int run_method(int method, double *a_saved, double *b_saved, int n, int size,
     double *x = new double[n];
     double *r = new double[n];
 
-    // методы Гаусса портят a и b, поэтому работаем с копиями
+    // копии: исходные данные не меняются
     for (int i = 0; i < n * n; i++) a[i] = a_saved[i];
     for (int i = 0; i < n; i++) b[i] = b_saved[i];
 
     printf("\n========== %s ==========\n", method_names[method]);
 
     int res = 0;
-    clock_t t = clock();                       // время только самого метода
+    clock_t t = clock();
     if (method == 1) res = gauss(a, b, x, n);
     if (method == 2) res = gauss_column(a, b, x, n);
     if (method == 3) res = gauss_row(a, b, x, n);
@@ -54,8 +50,7 @@ int run_method(int method, double *a_saved, double *b_saved, int n, int size,
         else if (res == -2) { printf("Matrix is not positive definite: steepest descent can't be used.\n"); ok = 0; }
         else if (res == -3) printf("No convergence in %d iterations, showing the last x.\n", sd_max_iter);
         else printf("Converged in %d iterations (eps = %g).\n", res, sd_eps);
-    } else
-    {
+    } else {
         if (res == -1) { printf("Pivot element is zero: the system can't be solved by this method.\n"); ok = 0; }
         if (res == 1) printf("Warning: pivot element is almost zero, the answer may be inaccurate.\n");
     }
@@ -64,7 +59,7 @@ int run_method(int method, double *a_saved, double *b_saved, int n, int size,
         printf("Solution x:\n");
         print_vector("x", x, n, size);
 
-        residual(a_saved, x, b_saved, r, n);   // невязка по ИСХОДНЫМ A и b
+        residual(a_saved, x, b_saved, r, n);   // по исходным A и b
         printf("Residual r = Ax - b:\n");
         print_vector("r", r, n, size);
 
@@ -77,7 +72,7 @@ int run_method(int method, double *a_saved, double *b_saved, int n, int size,
         printf("Chebyshev norm:  %.7e\n", norms[2]);
         printf("Mean error:      %.7e\n", norms[3]);
 
-        if (known) {                           // точное решение x_i = (-1)^i
+        if (known) {
             double err = 0;
             for (int i = 0; i < n; i++) {
                 double e = fabs((i % 2 == 0 ? 1.0 : -1.0) - x[i]);
@@ -126,10 +121,10 @@ int main()
         }
     }
 
-    double *a_saved = new double[n * n];   // исходная матрица (не меняется)
-    double *b_saved = new double[n];       // исходный вектор b
+    double *a_saved = new double[n * n];
+    double *b_saved = new double[n];
 
-    int known = 0;                         // известно ли точное решение
+    int known = 0;  // известен ли точный x
     if (type == 1 && fill_keyboard(a_saved, b_saved, n) != 0) {
         printf("Wrong number\n");
         delete[] a_saved; delete[] b_saved;
@@ -173,7 +168,7 @@ int main()
             continue;
         }
 
-        // сравнение: все методы на одной и той же системе
+        // сравнение на одной системе
         double all_norms[6][4], all_time[6];
         int all_res[6];
         for (int k = 1; k <= METHODS; k++)
