@@ -320,33 +320,36 @@ int steepest_descent(double *a, double *b, double *x, int n, double eps, int max
     if (!is_symmetric(a, n)) return -1;
 
     double *r = new double[n];
-    double *ar = new double[n];
+    double *w = new double[n];
     double b_norm = norm_euclid(b, n);
 
     for (int i = 0; i < n; i++) x[i] = 0;        // начальное приближение x0 = 0
 
     for (int k = 0; k < max_iter; k++) {
-        residual(a, x, b, r, n);                 // r = Ax - b
+        for (int i = 0; i < n; i++) {            // r = b - Ax
+            r[i] = b[i];
+            for (int j = 0; j < n; j++) r[i] -= a[i * n + j] * x[j];
+        }
         if (norm_euclid(r, n) <= eps * b_norm) {
-            delete[] r; delete[] ar;
+            delete[] r; delete[] w;
             return k;                            // сошлось за k итераций
         }
 
-        for (int i = 0; i < n; i++) {            // ar = A * r
-            ar[i] = 0;
-            for (int j = 0; j < n; j++) ar[i] += a[i * n + j] * r[j];
+        for (int i = 0; i < n; i++) {            // w = A * r
+            w[i] = 0;
+            for (int j = 0; j < n; j++) w[i] += a[i * n + j] * r[j];
         }
 
-        double rr = 0, arr = 0;                  // (r, r) и (Ar, r)
+        double rr = 0, wr = 0;                   // (r, r) и (Ar, r)
         for (int i = 0; i < n; i++) {
             rr += r[i] * r[i];
-            arr += ar[i] * r[i];
+            wr += w[i] * r[i];
         }
-        if (arr <= 0) { delete[] r; delete[] ar; return -2; }
+        if (wr <= 0) { delete[] r; delete[] w; return -2; }
 
-        double tau = rr / arr;
-        for (int i = 0; i < n; i++) x[i] -= tau * r[i];
+        double alpha = rr / wr;
+        for (int i = 0; i < n; i++) x[i] += alpha * r[i];
     }
-    delete[] r; delete[] ar;
+    delete[] r; delete[] w;
     return -3;
 }
