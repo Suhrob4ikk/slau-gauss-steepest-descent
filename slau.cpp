@@ -77,12 +77,12 @@ void fill_symmetric(double *a, double *b, int n)
 static void print_row(double *a, double *b, int n, int i, int size)
 {
     if (size >= n) {
-        for (int j = 0; j < n; j++) printf("%9.2f", a[i * n + j]);
+        for (int j = 0; j < n; j++) printf("%10.4g", a[i * n + j]);
     } else {
-        for (int j = 0; j < size; j++) printf("%9.2f", a[i * n + j]);
-        printf("      ...%9.2f", a[i * n + n - 1]);
+        for (int j = 0; j < size; j++) printf("%10.4g", a[i * n + j]);
+        printf("      ...%10.4g", a[i * n + n - 1]);
     }
-    printf("  |%9.2f\n", b[i]);
+    printf("  |%10.4g\n", b[i]);
 }
 
 void print_system(double *a, double *b, int n, int size)
@@ -93,7 +93,7 @@ void print_system(double *a, double *b, int n, int size)
         return;
     }
     for (int i = 0; i < size; i++) print_row(a, b, n, i, size);
-    printf("      ...      ...      ...\n");
+    printf("       ...       ...       ...\n");
     print_row(a, b, n, n - 1, size);
 }
 
@@ -128,12 +128,21 @@ void back_substitution(double *a, double *b, double *x, int n)
     }
 }
 
-// -1: ноль, 1: почти ноль, 0: норма
-static int check_pivot(double p)
+// -1: ноль, 1: почти ноль (меньше EPS * max|a_ij|), 0: норма
+static int check_pivot(double p, double scale)
 {
     if (p == 0) return -1;
-    if (fabs(p) < EPS) return 1;
+    if (fabs(p) < EPS * scale) return 1;
     return 0;
+}
+
+// max|a_ij| — масштаб матрицы
+static double matrix_max(double *a, int n)
+{
+    double m = 0;
+    for (int i = 0; i < n * n; i++)
+        if (fabs(a[i]) > m) m = fabs(a[i]);
+    return m;
 }
 
 static void swap_rows(double *a, double *b, int n, int r1, int r2)
@@ -160,8 +169,9 @@ static void swap_columns(double *a, int n, int c1, int c2)
 int gauss(double *a, double *b, double *x, int n)
 {
     int warning = 0;
+    double scale = matrix_max(a, n);
     for (int k = 0; k < n; k++) {
-        int c = check_pivot(a[k * n + k]);
+        int c = check_pivot(a[k * n + k], scale);
         if (c == -1) return -1;
         if (c == 1) warning = 1;
         forward_step(a, b, n, k);
@@ -174,13 +184,14 @@ int gauss(double *a, double *b, double *x, int n)
 int gauss_column(double *a, double *b, double *x, int n)
 {
     int warning = 0;
+    double scale = matrix_max(a, n);
     for (int k = 0; k < n; k++) {
         int p = k;
         for (int i = k + 1; i < n; i++)
             if (fabs(a[i * n + k]) > fabs(a[p * n + k])) p = i;
         if (p != k) swap_rows(a, b, n, p, k);
 
-        int c = check_pivot(a[k * n + k]);
+        int c = check_pivot(a[k * n + k], scale);
         if (c == -1) return -1;
         if (c == 1) warning = 1;
         forward_step(a, b, n, k);
@@ -197,6 +208,7 @@ int gauss_row(double *a, double *b, double *x, int n)
     for (int j = 0; j < n; j++) order[j] = j;
 
     int warning = 0;
+    double scale = matrix_max(a, n);
     for (int k = 0; k < n; k++) {
         int q = k;
         for (int j = k + 1; j < n; j++)
@@ -206,7 +218,7 @@ int gauss_row(double *a, double *b, double *x, int n)
             int t = order[q]; order[q] = order[k]; order[k] = t;
         }
 
-        int c = check_pivot(a[k * n + k]);
+        int c = check_pivot(a[k * n + k], scale);
         if (c == -1) { delete[] order; delete[] y; return -1; }
         if (c == 1) warning = 1;
         forward_step(a, b, n, k);
@@ -227,6 +239,7 @@ int gauss_full(double *a, double *b, double *x, int n)
     for (int j = 0; j < n; j++) order[j] = j;
 
     int warning = 0;
+    double scale = matrix_max(a, n);
     for (int k = 0; k < n; k++) {
         int p = k, q = k;
         double max = fabs(a[k * n + k]);
@@ -239,7 +252,7 @@ int gauss_full(double *a, double *b, double *x, int n)
             int t = order[q]; order[q] = order[k]; order[k] = t;
         }
 
-        int c = check_pivot(a[k * n + k]);
+        int c = check_pivot(a[k * n + k], scale);
         if (c == -1) { delete[] order; delete[] y; return -1; }
         if (c == 1) warning = 1;
         forward_step(a, b, n, k);
