@@ -108,7 +108,7 @@ int main()
         if (scanf("%255s", name) != 1) return 2;
         f = fopen(name, "r");
         if (!f) { printf("Can't open file\n"); return 2; }
-        if (fscanf(f, "%d", &n) != 1 || n < 1) {
+        if (fscanf(f, "%d", &n) != 1 || n < 1 || n > 5000) {
             printf("Wrong size in file\n");
             fclose(f);
             return 3;

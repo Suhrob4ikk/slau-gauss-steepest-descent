@@ -5,7 +5,7 @@
 
 #include <cstdio>
 
-const double EPS = 1e-12;   // порог «почти нуля»
+const double EPS = 1e-12;   // главный элемент < EPS * max|a_ij| — «почти ноль»
 
 // ---------- заполнение матрицы A и вектора b ----------
 int  fill_keyboard(double *a, double *b, int n);          // 1: ручной ввод
