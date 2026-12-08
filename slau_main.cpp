@@ -1,296 +1,180 @@
-// slau_main.cpp — главная функция: диалог с пользователем, вызов методов,
-// вывод результатов и сравнение методов.
+// slau_main.cpp — главная функция: ввод данных, выбор метода, вывод результатов
 
 #include "slau.h"
-
-#include <cstdio>
+#include <cmath>
 #include <cstdlib>
 #include <ctime>
-#include <memory>
-#include <new>
 
-// номера методов в меню
-enum Method {
-    M_GAUSS_NO_PIVOT = 1,
-    M_GAUSS_COLUMN = 2,
-    M_GAUSS_ROW = 3,
-    M_GAUSS_FULL = 4,
-    M_GAUSS_FULL_INDEX = 5,
-    M_COMPARE_ALL = 6
+// названия методов; номер в меню = индекс в массиве
+const char *method_names[] = {
+    "",
+    "Gauss (no pivoting)",
+    "Gauss (pivot by column)",
+    "Gauss (pivot by row)",
+    "Gauss (pivot in whole matrix)",
 };
+const int METHODS = sizeof(method_names) / sizeof(method_names[0]) - 1;  // сколько методов
+const int COMPARE = METHODS + 1;                                         // пункт «сравнить все»
 
-// результат одного запуска (для итоговой таблицы сравнения)
-struct RunResult {
-    int status = SLAU_OK;
-    double seconds = 0.0;
-    double r_euclid = 0.0, r_manhattan = 0.0, r_chebyshev = 0.0, r_mean = 0.0;
-    double e_chebyshev = -1.0;          // -1: точное решение неизвестно
-};
 
-// ---------------------- ввод с проверкой ----------------------
-
-static void skip_rest_of_line()
+// Решает систему методом method, печатает решение, невязку, нормы и время.
+// a_saved, b_saved — исходные данные, они не меняются.
+// В norms возвращает 4 нормы невязки, в time — время в секундах.
+// Возвращает код метода (отрицательный — не получилось решить).
+int run_method(int method, double *a_saved, double *b_saved, int n, int size,
+               int known, double *norms, double *time)
 {
-    int c;
-    while ((c = getchar()) != '\n' && c != EOF) {}
-}
+    double *a = new double[n * n];
+    double *b = new double[n];
+    double *x = new double[n];
+    double *r = new double[n];
 
-// Читает целое из [lo, hi]. При неверном вводе переспрашивает (до 3 раз).
-static bool read_int(const char *prompt, int lo, int hi, int *out)
-{
-    for (int attempt = 0; attempt < 3; attempt++) {
-        printf("%s", prompt);
-        int v;
-        int got = read_int_token(stdin, &v);     // всё слово должно быть целым: «3.5» — ошибка
-        if (got == READ_END) return false;
-        if (got == READ_OK && v >= lo && v <= hi) { *out = v; return true; }
-        skip_rest_of_line();
-        printf("Wrong input: expected an integer from %d to %d.\n", lo, hi);
-    }
-    return false;
-}
+    // методы Гаусса портят a и b, поэтому работаем с копиями
+    for (int i = 0; i < n * n; i++) a[i] = a_saved[i];
+    for (int i = 0; i < n; i++) b[i] = b_saved[i];
 
-// ---------------------- служебные функции ----------------------
+    printf("\n========== %s ==========\n", method_names[method]);
 
-static const char *method_name(int m)
-{
-    switch (m) {
-    case M_GAUSS_NO_PIVOT:   return "Gauss, no pivoting";
-    case M_GAUSS_COLUMN:     return "Gauss, pivot by column";
-    case M_GAUSS_ROW:        return "Gauss, pivot by row";
-    case M_GAUSS_FULL:       return "Gauss, full pivoting";
-    case M_GAUSS_FULL_INDEX: return "Gauss, full pivoting (index arrays)";
-    default:                 return "?";
-    }
-}
-
-static const char *status_message(int status)
-{
-    switch (status) {
-    case SLAU_OK:             return "OK";
-    case SLAU_SMALL_PIVOT:    return "a pivot element was close to zero: the system is nearly "
-                                     "degenerate (ill-conditioned), the answer may be inaccurate";
-    case SLAU_ZERO_PIVOT:     return "pivot element is zero: the method cannot be applied "
-                                     "(for no pivoting) or the matrix is degenerate";
-    default:                  return "unknown error";
-    }
-}
-
-// Решает систему выбранным методом на копиях исходных данных, выводит
-// решение, невязку, метрики и время. Исходные a_saved, b_saved не меняются.
-static RunResult run_method(int method, const double *a_saved, const double *b_saved,
-                            const double *x_exact, int n, int show,
-                            bool print_matrix_after)
-{
-    RunResult res;
-    std::unique_ptr<double[]> a(new double[(size_t)n * n]);
-    std::unique_ptr<double[]> b(new double[n]);
-    std::unique_ptr<double[]> x(new double[n]);
-    std::unique_ptr<double[]> r(new double[n]);
-
-    copy_array(a_saved, a.get(), n * n);            // методы портят a и b —
-    copy_array(b_saved, b.get(), n);                // работаем с копиями
-
-    printf("\n==================== %s ====================\n", method_name(method));
-
-    // время — только сам алгоритм (без ввода, вывода и метрик)
-    clock_t t = clock();
-    switch (method) {
-    case M_GAUSS_NO_PIVOT:   res.status = gauss_no_pivot(a.get(), b.get(), x.get(), n); break;
-    case M_GAUSS_COLUMN:     res.status = gauss_column_pivot(a.get(), b.get(), x.get(), n); break;
-    case M_GAUSS_ROW:        res.status = gauss_row_pivot(a.get(), b.get(), x.get(), n); break;
-    case M_GAUSS_FULL:       res.status = gauss_full_pivot(a.get(), b.get(), x.get(), n); break;
-    case M_GAUSS_FULL_INDEX: res.status = gauss_full_pivot_index(a.get(), b.get(), x.get(), n); break;
-    }
+    int res = 0;
+    clock_t t = clock();                       // время только самого метода
+    if (method == 1) res = gauss(a, b, x, n);
+    if (method == 2) res = gauss_column(a, b, x, n);
+    if (method == 3) res = gauss_row(a, b, x, n);
+    if (method == 4) res = gauss_full(a, b, x, n);
     t = clock() - t;
-    res.seconds = (double)t / CLOCKS_PER_SEC;
+    *time = (double)t / CLOCKS_PER_SEC;
 
-    if (res.status == SLAU_SMALL_PIVOT) {
-        printf("Warning: %s.\n", status_message(res.status));
-    } else if (res.status != SLAU_OK) {
-        printf("Error: %s.\n", status_message(res.status));
-        return res;
+    int ok = 1;
+    {
+        if (res == -1) { printf("Pivot element is zero: the system can't be solved by this method.\n"); ok = 0; }
+        if (res == 1) printf("Warning: pivot element is almost zero, the answer may be inaccurate.\n");
     }
 
-    if (print_matrix_after && method != M_GAUSS_FULL_INDEX) {
-        printf("\nMatrix after the forward pass (upper triangular):\n");
-        print_system(a.get(), b.get(), n, show);
-    }
+    if (ok) {
+        printf("Solution x:\n");
+        print_vector("x", x, n, size);
 
-    printf("\n");
-    print_vector("Solution x", x.get(), n, show);
+        residual(a_saved, x, b_saved, r, n);   // невязка по ИСХОДНЫМ A и b
+        printf("Residual r = Ax - b:\n");
+        print_vector("r", r, n, size);
 
-    residual(a_saved, x.get(), b_saved, r.get(), n);   // r = Ax - b на ИСХОДНЫХ данных
-    printf("\n");
-    print_vector("Residual r = Ax - b", r.get(), n, show);
+        norms[0] = norm_euclid(r, n);
+        norms[1] = norm_manhattan(r, n);
+        norms[2] = norm_chebyshev(r, n);
+        norms[3] = mean_error(r, n);
+        printf("Euclidean norm:  %.7e\n", norms[0]);
+        printf("Manhattan norm:  %.7e\n", norms[1]);
+        printf("Chebyshev norm:  %.7e\n", norms[2]);
+        printf("Mean error:      %.7e\n", norms[3]);
 
-    res.r_euclid = norm_euclid(r.get(), n);
-    res.r_manhattan = norm_manhattan(r.get(), n);
-    res.r_chebyshev = norm_chebyshev(r.get(), n);
-    res.r_mean = mean_abs_error(r.get(), n);
-    printf("\nEuclidean norm    ||r||_2   = %.7e\n", res.r_euclid);
-    printf("Manhattan norm    ||r||_1   = %.7e\n", res.r_manhattan);
-    printf("Chebyshev norm    ||r||_inf = %.7e\n", res.r_chebyshev);
-    printf("Mean abs error    ||r||_1/n = %.7e\n", res.r_mean);
-
-    if (x_exact) {
-        std::unique_ptr<double[]> e(new double[n]);
-        error_vector(x_exact, x.get(), e.get(), n);
-        res.e_chebyshev = norm_chebyshev(e.get(), n);
-        printf("\n");
-        print_vector("Error e = x_exact - x", e.get(), n, show);
-        printf("Error norms: ||e||_2 = %.7e   ||e||_1 = %.7e   ||e||_inf = %.7e\n",
-               norm_euclid(e.get(), n), norm_manhattan(e.get(), n), res.e_chebyshev);
-    }
-
-    printf("\nElapsed time: %.6f seconds\n", res.seconds);
-    return res;
-}
-
-static void print_comparison_table(const int *methods, const RunResult *res, int count)
-{
-    printf("\n=============================== Comparison (same system) ===============================\n");
-    printf("%-36s %10s %12s %12s %12s %12s %12s\n",
-           "method", "time, s", "||r||_2", "||r||_1", "||r||_inf", "||r||_1/n", "||e||_inf");
-    for (int i = 0; i < count; i++) {
-        printf("%-36s ", method_name(methods[i]));
-        if (res[i].status < 0) {
-            printf("%10.4f  not applicable: zero pivot\n", res[i].seconds);
-            continue;
+        if (known) {                           // точное решение x_i = (-1)^i
+            double err = 0;
+            for (int i = 0; i < n; i++) {
+                double e = fabs((i % 2 == 0 ? 1.0 : -1.0) - x[i]);
+                if (e > err) err = e;
+            }
+            printf("Error max|x_exact - x|: %.7e\n", err);
         }
-        printf("%10.4f %12.4e %12.4e %12.4e %12.4e ", res[i].seconds, res[i].r_euclid,
-               res[i].r_manhattan, res[i].r_chebyshev, res[i].r_mean);
-        if (res[i].e_chebyshev >= 0) printf("%12.4e", res[i].e_chebyshev);
-        else printf("%12s", "-");
-        if (res[i].status == SLAU_SMALL_PIVOT) printf("   (!) small pivot");
-        printf("\n");
-    }
-}
-
-// =====================================================================
-
-// Весь диалог. Вынесен из main, чтобы main мог перехватить нехватку памяти.
-static int run_program()
-{
-    srand((unsigned)time(nullptr));
-
-    printf("Solving a linear system Ax = b\n\n");
-    printf("How to fill the matrix A and vector b:\n");
-    printf("  1 - keyboard\n");
-    printf("  2 - file\n");
-    printf("  3 - random, known solution x_i = (-1)^i\n");
-    printf("  4 - formula a_ij = 1/(1+i+j), known solution x_i = (-1)^i\n");
-
-    int fill_type;
-    if (!read_int("Your choice: ", 1, 4, &fill_type)) {
-        printf("Too many wrong inputs.\n");
-        return 1;
+        printf("Time: %.6f s\n", *time);
     }
 
-    int n = 0;
-    FILE *f = nullptr;
-    if (fill_type == 2) {
-        char fname[256];
-        printf("File name (e.g. data/system_3x3.txt): ");
-        if (scanf("%255s", fname) != 1) return 1;
-        f = fopen(fname, "r");
-        if (!f) {
-            printf("Can't open file '%s'.\n", fname);
-            return 2;
-        }
-        int st = read_size_from_file(f, &n);
-        if (st != READ_OK) {
-            printf(st == READ_BAD_SIZE ? "Wrong size n in the file (must be 1..%d).\n"
-                                       : "File must start with the size n.\n", MAX_N);
-            fclose(f);
-            return 3;
-        }
-    } else if (!read_int("Size of the system n: ", 1, MAX_N, &n)) {
-        printf("Too many wrong inputs.\n");
-        return 1;
-    }
-
-    // одномерные динамические массивы; unique_ptr сам вызовет delete[],
-    // поэтому при любом выходе из main утечек памяти нет
-    std::unique_ptr<double[]> a_saved(new double[(size_t)n * n]);   // исходная A
-    std::unique_ptr<double[]> b_saved(new double[n]);               // исходный b
-    std::unique_ptr<double[]> x_exact;                              // если известно
-
-    switch (fill_type) {
-    case 1:
-        if (fill_keyboard(a_saved.get(), b_saved.get(), n) != READ_OK) {
-            printf("Wrong number in the input (not a number, nan or inf).\n");
-            return 4;
-        }
-        break;
-    case 2: {
-        int st = fill_file(f, a_saved.get(), b_saved.get(), n);
-        fclose(f);
-        if (st == READ_EXTRA_DATA) {
-            printf("File has extra data after n*(n+1) numbers.\n");
-            return 5;
-        }
-        if (st != READ_OK) {
-            printf("File has fewer than n*(n+1) numbers, a non-number, nan or inf.\n");
-            return 5;
-        }
-        break;
-    }
-    case 3:
-        x_exact.reset(new double[n]);
-        fill_random(a_saved.get(), b_saved.get(), x_exact.get(), n);
-        break;
-    case 4:
-        x_exact.reset(new double[n]);
-        fill_formula(a_saved.get(), b_saved.get(), x_exact.get(), n);
-        break;
-    }
-
-    int show;
-    if (!read_int("\nHow many rows/columns to display: ", 1, MAX_N, &show)) return 1;
-    printf("\n");
-    print_system(a_saved.get(), b_saved.get(), n, show);
-
-    while (true) {
-        printf("\nChoose the method:\n");
-        printf("  1 - Gauss without pivoting\n");
-        printf("  2 - Gauss with pivoting by column\n");
-        printf("  3 - Gauss with pivoting by row\n");
-        printf("  4 - Gauss with pivoting over the whole remaining matrix\n");
-        printf("  5 - the same as 4, with index arrays (no physical swaps)\n");
-        printf("  6 - compare all methods on this system\n");
-        printf("  0 - exit\n");
-
-        int m;
-        if (!read_int("Your choice: ", 0, 6, &m) || m == 0) break;
-
-        if (m != M_COMPARE_ALL) {
-            run_method(m, a_saved.get(), b_saved.get(), x_exact.get(), n, show, true);
-            continue;
-        }
-
-        // сравнение: все методы на одной и той же исходной системе
-        const int methods[] = {M_GAUSS_NO_PIVOT, M_GAUSS_COLUMN, M_GAUSS_ROW, M_GAUSS_FULL,
-                               M_GAUSS_FULL_INDEX};
-        const int count = sizeof(methods) / sizeof(methods[0]);
-        RunResult results[count];
-        for (int i = 0; i < count; i++)
-            results[i] = run_method(methods[i], a_saved.get(), b_saved.get(), x_exact.get(),
-                                    n, show, false);
-        print_comparison_table(methods, results, count);
-    }
-
-    printf("Bye.\n");
-    return 0;
+    delete[] a; delete[] b; delete[] x; delete[] r;
+    return ok ? res : -1;
 }
 
 int main()
 {
-    try {
-        return run_program();
-    } catch (const std::bad_alloc &) {
-        // new[] не смог выделить память (слишком большое n для этого компьютера)
-        printf("Not enough memory for a system of this size.\n");
-        return 6;
+    srand(time(0));
+    int type, n, size;
+
+    printf("How to fill the system Ax = b:\n");
+    printf("1 - keyboard\n2 - file\n3 - random\n4 - formula a_ij = 1/(1+i+j)\n");
+    int max_type = 4;
+    printf("Your choice: ");
+    if (scanf("%d", &type) != 1 || type < 1 || type > max_type) {
+        printf("Wrong input\n");
+        return 1;
     }
+
+    FILE *f = NULL;
+    if (type == 2) {
+        char name[256];
+        printf("File name: ");
+        if (scanf("%255s", name) != 1) return 2;
+        f = fopen(name, "r");
+        if (!f) { printf("Can't open file\n"); return 2; }
+        if (fscanf(f, "%d", &n) != 1 || n < 1) {
+            printf("Wrong size in file\n");
+            fclose(f);
+            return 3;
+        }
+    } else {
+        printf("Size n: ");
+        if (scanf("%d", &n) != 1 || n < 1 || n > 5000) {
+            printf("Wrong size\n");
+            return 1;
+        }
+    }
+
+    double *a_saved = new double[n * n];   // исходная матрица (не меняется)
+    double *b_saved = new double[n];       // исходный вектор b
+
+    int known = 0;                         // известно ли точное решение
+    if (type == 1 && fill_keyboard(a_saved, b_saved, n) != 0) {
+        printf("Wrong number\n");
+        delete[] a_saved; delete[] b_saved;
+        return 4;
+    }
+    if (type == 2) {
+        int res = fill_file(f, a_saved, b_saved, n);
+        fclose(f);
+        if (res != 0) {
+            printf("Not enough numbers in file\n");
+            delete[] a_saved; delete[] b_saved;
+            return 5;
+        }
+    }
+    if (type == 3) { fill_random(a_saved, b_saved, n); known = 1; }
+    if (type == 4) { fill_formula(a_saved, b_saved, n); known = 1; }
+
+    printf("How many rows/columns to show: ");
+    if (scanf("%d", &size) != 1 || size < 1) size = 5;
+    printf("\n");
+    print_system(a_saved, b_saved, n, size);
+
+    double norms[4], time;
+    while (true) {
+        printf("\nChoose method:\n");
+        for (int m = 1; m <= METHODS; m++) printf("%d - %s\n", m, method_names[m]);
+        printf("%d - compare all methods\n0 - exit\nYour choice: ", COMPARE);
+        int m;
+        if (scanf("%d", &m) != 1 || m == 0) break;
+        if (m < 1 || m > COMPARE) { printf("Wrong input\n"); continue; }
+
+        if (m != COMPARE) {
+            run_method(m, a_saved, b_saved, n, size, known, norms, &time);
+            continue;
+        }
+
+        // сравнение: все методы на одной и той же системе
+        double all_norms[6][4], all_time[6];
+        int all_res[6];
+        for (int k = 1; k <= METHODS; k++)
+            all_res[k] = run_method(k, a_saved, b_saved, n, size, known, all_norms[k], &all_time[k]);
+
+        printf("\n%-32s %10s %12s %12s %12s %12s\n", "method", "time, s",
+               "euclid", "manhattan", "chebyshev", "mean");
+        for (int k = 1; k <= METHODS; k++) {
+            if (all_res[k] < 0 && all_res[k] != -3) {
+                printf("%-32s %10.4f   can't be used for this matrix\n", method_names[k], all_time[k]);
+                continue;
+            }
+            printf("%-32s %10.4f %12.4e %12.4e %12.4e %12.4e\n", method_names[k], all_time[k],
+                   all_norms[k][0], all_norms[k][1], all_norms[k][2], all_norms[k][3]);
+        }
+    }
+
+    delete[] a_saved;
+    delete[] b_saved;
+    return 0;
 }
