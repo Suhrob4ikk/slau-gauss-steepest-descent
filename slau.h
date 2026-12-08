@@ -1,14 +1,11 @@
-// slau.h — объявления функций проекта «Решение СЛАУ Ax = b»
-//
-// Матрица A размера n x n хранится в одномерном динамическом массиве:
-// элемент A[i][j] лежит в a[i * n + j] (строки идут друг за другом).
+// slau.h — объявления функций; A[i][j] = a[i * n + j]
 
 #ifndef SLAU_H
 #define SLAU_H
 
 #include <cstdio>
 
-const double EPS = 1e-12;   // если |главный элемент| < EPS, считаем его почти нулём
+const double EPS = 1e-12;   // порог «почти нуля»
 
 // ---------- заполнение матрицы A и вектора b ----------
 int  fill_keyboard(double *a, double *b, int n);          // 1: ручной ввод
@@ -18,10 +15,10 @@ void fill_formula(double *a, double *b, int n);           // 4: a_ij = 1/(1+i+j)
 void fill_symmetric(double *a, double *b, int n);         // 5: симметричная, для спуска
 
 // ---------- вывод ----------
-void print_system(double *a, double *b, int n, int size); // A | b (фрагмент size x size)
-void print_vector(const char *name, double *x, int n, int size); // первые size компонент и последняя
+void print_system(double *a, double *b, int n, int size);
+void print_vector(const char *name, double *x, int n, int size);
 
-// ---------- метод Гаусса (меняют a и b!) ----------
+// ---------- метод Гаусса ----------
 void forward_step(double *a, double *b, int n, int k);    // шаг k прямого хода
 void back_substitution(double *a, double *b, double *x, int n);   // обратный ход
 int gauss(double *a, double *b, double *x, int n);                // без выбора
@@ -36,7 +33,7 @@ double norm_manhattan(double *v, int n);    // сумма |v_i|
 double norm_chebyshev(double *v, int n);    // max |v_i|
 double mean_error(double *v, int n);        // сумма |v_i| / n
 
-// ---------- метод наискорейшего градиентного спуска ----------
+// ---------- метод наискорейшего спуска ----------
 int is_symmetric(double *a, int n);
 int steepest_descent(double *a, double *b, double *x, int n, double eps, int max_iter);
 

@@ -1,4 +1,4 @@
-// slau.cpp — численные методы и вспомогательные функции
+// slau.cpp — реализация методов
 
 #include "slau.h"
 #include <cmath>
@@ -18,7 +18,7 @@ int fill_keyboard(double *a, double *b, int n)
     return 0;
 }
 
-// В файле после n идут n строк: a_i0 a_i1 ... a_i,n-1 b_i
+// строка файла: a_i0 ... a_i,n-1 b_i
 int fill_file(FILE *f, double *a, double *b, int n)
 {
     for (int i = 0; i < n; i++) {
@@ -29,7 +29,7 @@ int fill_file(FILE *f, double *a, double *b, int n)
     return 0;
 }
 
-// b = A * x, где x_j = (-1)^j  ->  точное решение известно заранее
+// b = Ax для x_j = (-1)^j
 static void make_b(double *a, double *b, int n)
 {
     for (int i = 0; i < n; i++) {
@@ -55,9 +55,7 @@ void fill_formula(double *a, double *b, int n)
     make_b(a, b, n);
 }
 
-// Симметричная матрица (a_ij = a_ji) с большой диагональю:
-// a_ii = сумма |a_ij| в строке + 1. Такая матрица положительно определена,
-// поэтому к ней применим метод наискорейшего спуска.
+// симметричная, a_ii = сумма |a_ij| + 1 (положительно определена)
 void fill_symmetric(double *a, double *b, int n)
 {
     for (int i = 0; i < n; i++)
@@ -108,8 +106,7 @@ void print_vector(const char *name, double *x, int n, int size)
 
 // ======================= метод Гаусса =======================
 
-// Шаг k прямого хода: из каждой строки i ниже k вычитаем строку k,
-// умноженную на m = a_ik / a_kk. После этого под a_kk стоят нули.
+// шаг k прямого хода: нули под a_kk
 void forward_step(double *a, double *b, int n, int k)
 {
     for (int i = k + 1; i < n; i++) {
@@ -120,7 +117,7 @@ void forward_step(double *a, double *b, int n, int k)
     }
 }
 
-// Обратный ход: x_i = (b_i - сумма a_ij x_j по j > i) / a_ii, от i = n-1 до 0
+// обратный ход
 void back_substitution(double *a, double *b, double *x, int n)
 {
     for (int i = n - 1; i >= 0; i--) {
@@ -131,8 +128,7 @@ void back_substitution(double *a, double *b, double *x, int n)
     }
 }
 
-// Проверка главного элемента: 0 — делить нельзя (-1),
-// очень маленький — считаем, но предупреждаем (1), нормальный — 0.
+// -1: ноль, 1: почти ноль, 0: норма
 static int check_pivot(double p)
 {
     if (p == 0) return -1;
@@ -159,8 +155,7 @@ static void swap_columns(double *a, int n, int c1, int c2)
     }
 }
 
-// Возвращают: 0 — решено, 1 — решено, но был почти нулевой главный элемент,
-//            -1 — главный элемент равен нулю, решить нельзя.
+// возвращают 0 — решено, 1 — предупреждение, -1 — нельзя решить
 
 int gauss(double *a, double *b, double *x, int n)
 {
@@ -175,8 +170,7 @@ int gauss(double *a, double *b, double *x, int n)
     return warning;
 }
 
-// По столбцу: на шаге k ищем max |a_ik| среди строк i = k..n-1
-// и меняем строку с ним и строку k (вместе с b).
+// выбор по столбцу: перестановка строк
 int gauss_column(double *a, double *b, double *x, int n)
 {
     int warning = 0;
@@ -195,9 +189,7 @@ int gauss_column(double *a, double *b, double *x, int n)
     return warning;
 }
 
-// По строке: на шаге k ищем max |a_kj| среди столбцов j = k..n-1
-// и меняем столбцы. Столбец — это неизвестная, поэтому запоминаем
-// в order[j], какая неизвестная сейчас стоит в столбце j.
+// выбор по строке: перестановка столбцов, order — порядок неизвестных
 int gauss_row(double *a, double *b, double *x, int n)
 {
     int *order = new int[n];
@@ -220,15 +212,14 @@ int gauss_row(double *a, double *b, double *x, int n)
         forward_step(a, b, n, k);
     }
     back_substitution(a, b, y, n);
-    for (int k = 0; k < n; k++) x[order[k]] = y[k];   // возвращаем исходный порядок
+    for (int k = 0; k < n; k++) x[order[k]] = y[k];
 
     delete[] order;
     delete[] y;
     return warning;
 }
 
-// По всей матрице: ищем max |a_ij| при i, j = k..n-1,
-// меняем и строки (с b), и столбцы (с order).
+// выбор по всей матрице: строки и столбцы
 int gauss_full(double *a, double *b, double *x, int n)
 {
     int *order = new int[n];
@@ -309,12 +300,8 @@ int is_symmetric(double *a, int n)
     return 1;
 }
 
-// Для симметричной положительно определённой A:
-//   r = Ax - b,  tau = (r, r) / (Ar, r),  x = x - tau * r.
-// Останавливаемся, когда ||r|| / ||b|| <= eps.
-// Возвращает число итераций или:
-//   -1 — A не симметрична, -2 — A не положительно определена,
-//   -3 — не сошлось за max_iter итераций (в x последнее приближение).
+// возвращает число итераций; -1 — не симметрична,
+// -2 — не положительно определена, -3 — не сошлось
 int steepest_descent(double *a, double *b, double *x, int n, double eps, int max_iter)
 {
     if (!is_symmetric(a, n)) return -1;
@@ -323,7 +310,7 @@ int steepest_descent(double *a, double *b, double *x, int n, double eps, int max
     double *w = new double[n];
     double b_norm = norm_euclid(b, n);
 
-    for (int i = 0; i < n; i++) x[i] = 0;        // начальное приближение x0 = 0
+    for (int i = 0; i < n; i++) x[i] = 0;
 
     for (int k = 0; k < max_iter; k++) {
         for (int i = 0; i < n; i++) {            // r = b - Ax
@@ -332,7 +319,7 @@ int steepest_descent(double *a, double *b, double *x, int n, double eps, int max
         }
         if (norm_euclid(r, n) <= eps * b_norm) {
             delete[] r; delete[] w;
-            return k;                            // сошлось за k итераций
+            return k;
         }
 
         for (int i = 0; i < n; i++) {            // w = A * r
@@ -340,7 +327,7 @@ int steepest_descent(double *a, double *b, double *x, int n, double eps, int max
             for (int j = 0; j < n; j++) w[i] += a[i * n + j] * r[j];
         }
 
-        double rr = 0, wr = 0;                   // (r, r) и (Ar, r)
+        double rr = 0, wr = 0;
         for (int i = 0; i < n; i++) {
             rr += r[i] * r[i];
             wr += w[i] * r[i];
